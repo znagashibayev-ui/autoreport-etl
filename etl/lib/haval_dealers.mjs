@@ -33,9 +33,7 @@ export function loadMap(brand = 'haval', file = decodeURIComponent(path.join(ETL
     if (!/^[A-Za-z0-9_.\-]+$/.test(id)) throw new Error(`${fileName}: недопустимый Dealer_ID «${id}» (только латиница, цифры, _ . -)`);
     out.set(normAccount(acc), { dealerId: id, dealerType: (typeof v === 'object' && v.dealer_type) || 'Дилер' });
   }
-  const ids = [...out.values()].map((x) => x.dealerId.toLowerCase());
-  const dup = ids.find((x, i) => ids.indexOf(x) !== i);
-  if (dup) throw new Error(`${fileName}: Dealer_ID «${dup}» назначен двум кабинетам`);
+  // Один Dealer_ID может быть у нескольких кабинетов (дилер сменил кабинет): окно daily_statistics чистится по Dealer_ID, пишутся строки всех его кабинетов.
   return out;
 }
 
