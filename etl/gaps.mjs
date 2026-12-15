@@ -6,7 +6,7 @@
 // Доступ: GCP_WIF_PROVIDER + GCP_SERVICE_ACCOUNT (чтение таблиц), CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID (D1).
 
 import { SHEETS_SCOPE, tokenProvider } from './lib/google.mjs';
-import { readSheet } from './lib/sheets.mjs';
+import { readSheet, readMonthSheet } from './lib/sheets.mjs';
 import { buildInserts, monthRange, sqlLiteral } from './lib/sql.mjs';
 import { d1ExecFile, d1Query } from './lib/cloudflare.mjs';
 import { HUB_ID } from './platforms/googleads.mjs';
@@ -133,7 +133,7 @@ async function main() {
     for (const month of months) {
       const name = sheetName(month);
       const got = await pool(registry, PARALLEL, (r) => (sheets[registry.indexOf(r)].error ? null
-        : (prog.source(`Медиаплан ${r.id} → лист «${name}»`), readSheet(token, r.ss, name).then((v) => { prog.rows(v.length); prog.tick(r.id); return v; }, (e) => { prog.tick(r.id); return { error: e.message }; }))));
+        : (prog.source(`Медиаплан ${r.id} → лист «${name}»`), readMonthSheet(token, r.ss, name).then((v) => { prog.rows(v.length); prog.tick(r.id); return v; }, (e) => { prog.tick(r.id); return { error: e.message }; }))));
       registry.forEach((r, k) => {
         if (sheets[k].error) return;
         const ads = parseAds(sheets[k], month);

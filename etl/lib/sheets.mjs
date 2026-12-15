@@ -32,3 +32,21 @@ export async function readSheet(token, spreadsheetId, sheetName, fetchImpl = fet
   }
   return body.values || [];
 }
+
+/**
+ * Лист месяца: сначала точное имя («Декабрь 2026»); если листа нет — лист, чьё имя начинается с него
+ * («Декабрь 2026 (пересчёт)»). Лист «… · тест» и «Контроль …» не берём. Только чтение.
+ */
+export async function readMonthSheet(token, spreadsheetId, name, fetchImpl = fetch) {
+  try { return await readSheet(token, spreadsheetId, name, fetchImpl); } catch (e) {
+    if (!/Unable to parse range|not found/i.test(String(e.message))) throw e;
+    const bearer = typeof token === 'function' ? await token() : token;
+    const res = await fetchImpl(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`, { headers: { Authorization: 'Bearer ' + bearer } });
+    const body = await res.json().catch(() => ({}));
+    const norm = (s) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+    const alt = ((body.sheets || []).map((s) => s.properties.title))
+      .find((t) => norm(t).startsWith(norm(name)) && !/тест|контроль/i.test(t));
+    if (!alt) throw e;
+    return readSheet(token, spreadsheetId, alt, fetchImpl);
+  }
+}
