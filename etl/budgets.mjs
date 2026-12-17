@@ -104,8 +104,9 @@ async function main() {
   const touched = [...new Set(list.map((a) => a.dealer))];
   if (touched.length) {
     // заменяются только прочитанные дилер × площадка: Google между чтениями сохраняет прежние строки
-    const pairs = [...new Set(list.map((a) => `(dealer = ${sqlLiteral(a.dealer)} AND platform = ${sqlLiteral(a.platform)})`))];
-    d1ExecFile([`DELETE FROM cc_budgets WHERE ${pairs.join(' OR ')};`, ...buildInserts('cc_budgets', COLS, [...uniq.values()])].join('\n') + '\n', 'budgets');
+    // по одному DELETE на пару: цепочка OR на сотню пар упирается в SQLite «Expression tree is too large (maximum depth 100)»
+    const deletes = [...new Set(list.map((a) => `DELETE FROM cc_budgets WHERE dealer = ${sqlLiteral(a.dealer)} AND platform = ${sqlLiteral(a.platform)};`))];
+    d1ExecFile([...deletes, ...buildInserts('cc_budgets', COLS, [...uniq.values()])].join('\n') + '\n', 'budgets');
   }
   const withDaily = [...uniq.values()].filter((r) => r.daily).length;
   say(`Кампаний: ${uniq.size - errors.length}, с дневным бюджетом: ${withDaily}. Кабинетов с ошибкой: ${errors.length}.`);
