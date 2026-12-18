@@ -394,7 +394,9 @@ export function mhrResultFor(r, meta) {
 
 /* ===================== «Лиды» вместо квалифицированных лидов (Meta_LeadsOverride.gs) ===================== */
 
-const MLO_ACCOUNTS = ['1956899568474033', '1587704035803449']; // Hyundai KZ, Chery KZ
+const MLO_ACCOUNTS = ['1956899568474033']; // Hyundai KZ: «Лиды» вместо квалифицированных (только адсеты с целью QL)
+// Chery KZ: во всех адсетах только «Лиды на платформах Meta» (лид-формы Meta, onsite_conversion.lead_grouped), как колонка в Ads Manager
+const MLO_ONMETA_ACCOUNTS = ['1587704035803449'];
 const MLO_QL_GOALS = new Set(['QUALITY_LEAD', 'CONVERSION_LEADS']);
 
 function mloIsQualified(goal, indicators) {
@@ -413,6 +415,13 @@ function mloLeads(actions) {
     if (t === 'offsite_conversion.fb_pixel_lead') site = Math.max(site, v);
   }
   return lead !== null ? lead : form + site;
+}
+
+/** «Лиды на платформах Meta» из actions. */
+function mloOnMetaLeads(actions) {
+  let v = 0;
+  for (const a of actions || []) if (String(a.action_type || '').toLowerCase() === 'onsite_conversion.lead_grouped') v = Math.max(v, parseFloat(a.value) || 0);
+  return v;
 }
 
 /* ===================== Запросы к Graph API ===================== */
@@ -589,7 +598,7 @@ export async function metaDealerRows(o) {
       }
     }
 
-    if (MLO_ACCOUNTS.includes(accountId)) {
+    if (MLO_ACCOUNTS.includes(accountId) || MLO_ONMETA_ACCOUNTS.includes(accountId)) {
       const r = hub.error ? await hubPages(adsetUrl) : hub;
       if (r.error) {
         warn(`❌ MLO [${dealerId}] act_${accountId}: insights level=adset: ${r.error} — эталон оставлен прежним`);
@@ -602,7 +611,7 @@ export async function metaDealerRows(o) {
           const c = (byId[id] = byId[id] || { name, conv: 0, touched: false });
           const goal = String((g[row.adset_id] && g[row.adset_id].goal) || row.optimization_goal || '').toUpperCase();
           const ind = (row.results || []).filter((it) => it && it.indicator).map((it) => String(it.indicator).replace(/^actions:/, ''));
-          if (mloIsQualified(goal, ind)) { c.conv += mloLeads(row.actions); c.touched = true; } else c.conv += Number(mhrResultFor(row, g[row.adset_id] || {}).value) || 0;
+          if (MLO_ONMETA_ACCOUNTS.includes(accountId)) { c.conv += mloOnMetaLeads(row.actions); c.touched = true; } else if (mloIsQualified(goal, ind)) { c.conv += mloLeads(row.actions); c.touched = true; } else c.conv += Number(mhrResultFor(row, g[row.adset_id] || {}).value) || 0;
         }
         for (const id of Object.keys(byId)) {
           const c = byId[id];
