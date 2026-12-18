@@ -16,6 +16,9 @@ export const MG_PLATFORMS = [
 ];
 const MG_FX_TOKENS = { google: 'Google Ads', gads: 'Google Ads', youtube: 'Google Ads', meta: 'Meta', facebook: 'Meta', instagram: 'Meta', tiktok: 'TikTok', yandex: 'Yandex' };
 const DEFAULT_ADS_SHEET = 'Ads Data';
+// Не срезать до Hub: эти дилер×площадка считаются в ETL по своим правилам (MLO_ACCOUNTS в platforms/meta.mjs), а Hub — по квалифицированным.
+// Distributor_Hyundai в Registry Hub нет, поэтому его и так не срезает; Distributor_Chery есть — исключаем явно.
+export const NO_CAP = new Set(['distributor_chery|Meta']);
 
 /** mgPlatformOf_ + mgPlatformByToken_ (Gaps_Fix.gs). */
 export function platformOf(lname) {
@@ -257,6 +260,7 @@ export async function applyHubCap(rows, platform, o) {
     const [dealer, month] = k.split('|');
     const reg = regBy.get(dealer);
     if (!reg) continue; // дилера нет в Registry Hub — hcDaily его не трогает
+    if (NO_CAP.has(dealer + '|' + platform)) continue;
     if (!adsCache.has(reg.id)) adsCache.set(reg.id, o.readAds(reg).catch((e) => ({ error: e.message })));
     const values = await adsCache.get(reg.id);
     if (values && values.error) { if (!out.errors.some((x) => x.startsWith(reg.id + ':'))) out.errors.push(reg.id + ': ' + values.error); continue; }
