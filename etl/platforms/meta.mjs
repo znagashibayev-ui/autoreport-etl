@@ -394,7 +394,7 @@ export function mhrResultFor(r, meta) {
 
 /* ===================== «Лиды» вместо квалифицированных лидов (Meta_LeadsOverride.gs) ===================== */
 
-const MLO_ACCOUNTS = ['1956899568474033'];
+const MLO_ACCOUNTS = ['1956899568474033', '1587704035803449']; // Hyundai KZ, Chery KZ
 const MLO_QL_GOALS = new Set(['QUALITY_LEAD', 'CONVERSION_LEADS']);
 
 function mloIsQualified(goal, indicators) {
