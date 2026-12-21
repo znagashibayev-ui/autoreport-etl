@@ -18,7 +18,7 @@ const STEPS = {
   write: [45, 75, 'Пишем доли «% от бюджета» и новые кампании'],
   verify: [75, 100, 'Перечитываем лист и сверяем дневные бюджеты']
 };
-import { deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps } from './lib/mediaplan.mjs';
+import { d1Platform, deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps } from './lib/mediaplan.mjs';
 import { labelsOf, totalsOf } from './lib/mp_watch.mjs';
 import { watchRecords } from './lib/mp_watch.mjs';
 import { watchSql } from './lib/mp_watch_io.mjs';
@@ -144,6 +144,37 @@ async function applyRollback(token, ch, op, prog) {
     (skip.length ? '. Не тронуты: ' + skip.join(', ') : '');
 }
 
+/** «Распределить доли до 100%»: доли кампаний площадок пропорционально приводятся к 100% (бюджет площадки не меняется). */
+async function applyRebalance(token, ch, op, prog) {
+  prog.phase('read', ch.dealer);
+  const values = await readSheet(token, ch.ss, ch.sheet);
+  logWatch(ch, values, 'table');
+  const mp0 = parseMonthSheet(values);
+  // rebalanceOps складывает все блоки площадки вместе, а строки без имени не трогает — в этих случаях доли правят руками
+  for (const d1 of op.platforms || []) {
+    if (mp0.meta.platforms.filter((p) => d1Platform(p.platform) === d1).length > 1) throw new Error(`${d1}: в листе несколько блоков площадки — доли распределите в таблице вручную`);
+    const noName = mp0.rows.filter((r) => r.d1 === d1 && !r.name && r.share > 0);
+    if (noName.length) throw new Error(`${d1}: доля есть у строк без имени кампании (${noName.map((r) => r.row).join(', ')}) — заполните имя или уберите долю`);
+  }
+  const ops = (op.platforms || []).flatMap((d1) => rebalanceOps(mp0, d1));
+  if (!ops.length) throw new Error('Доли кампаний уже 100% — распределять нечего');
+  // доля, посчитанная формулой, не перезаписывается числом: формулу правят в таблице
+  const formulas = await readFormulas(token, ch.ss, ch.sheet);
+  const colIdx = ops[0].col.split('').reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+  const fx = ops.filter((o) => String(((formulas[o.row - 1] || [])[colIdx]) ?? '').startsWith('='));
+  if (fx.length) throw new Error('Доли в ' + fx.map((o) => o.col + o.row).join(', ') + ' считаются формулой — поправьте их в таблице');
+  prog.phase('write', ops.length + ' ячеек');
+  await api(token, ch.ss, '/values:batchUpdate', { valueInputOption: 'RAW', data: ops.map((o) => ({ range: q(ch.sheet) + '!' + o.col + o.row, values: [[o.value]] })) });
+  prog.phase('verify');
+  const fin = await readSheet(token, ch.ss, ch.sheet);
+  logWatch(ch, fin, 'admin');
+  const mp = parseMonthSheet(fin);
+  saveSheet(ch, mp);
+  const bad = (op.platforms || []).filter((d1) => Math.abs(mp.rows.filter((r) => r.d1 === d1 && r.name).reduce((s, r) => s + (r.share || 0), 0) - 1) > 1e-6);
+  if (bad.length) throw new Error('Записано, но доли не дают 100% у: ' + bad.join(', ') + ' — проверьте лист «' + ch.sheet + '»');
+  return `Доли кампаний распределены до 100% в «${ch.sheet}»: ${op.platforms.join(', ')}, ячеек ${ops.length}`;
+}
+
 export function saveSheet(ch, mp) {
   d1ExecFile(`UPDATE cc_mp_sheets SET meta = ${sqlLiteral(JSON.stringify(mp.meta))}, rows = ${sqlLiteral(JSON.stringify(mp.rows))}, ` +
     `error = NULL, checked = ${sqlLiteral(new Date().toISOString())} WHERE dealer = ${sqlLiteral(ch.dealer)} AND month = ${sqlLiteral(ch.month)};`, 'mp-sheet');
@@ -153,6 +184,7 @@ async function applyOne(token, ch, prog) {
   const op = JSON.parse(ch.ops);
   if (op.type === 'delete') return applyDelete(token, ch, op, prog);
   if (op.type === 'rollback') return applyRollback(token, ch, op, prog);
+  if (op.type === 'rebalance') return applyRebalance(token, ch, op, prog);
   const { plan, scope, allowOver } = op;
   prog.phase('read', ch.dealer);
   prog.source(`Медиаплан ${ch.dealer} → лист «${ch.sheet}» (таблица ${ch.ss.slice(0, 8)}…)`, true);

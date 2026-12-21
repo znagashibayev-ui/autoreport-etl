@@ -239,10 +239,12 @@ async function main() {
       currencies: d1Query('SELECT Platform, Dealer_ID, currency FROM fx_account_currency')
     });
     let registry = {};
+    let registryFailed = false;
     if (P.registryTab) {
       try {
         registry = parseRegistry(await readSheet(token, MA_REGISTRY_ID, P.registryTab), P.name);
       } catch (e) {
+        registryFailed = true;
         // как maRegistry_: без реестра работают только кабинеты из ячейки Total
         say(`⚠️ Реестр кабинетов (вкладка «${P.registryTab}») не прочитан — только кабинеты из Total. ${e.message}`);
       }
@@ -256,11 +258,18 @@ async function main() {
       dealers = list.filter((d) => res.matched.has(d.dealerId));
       for (const r of res.renamed) say(`ℹ️ ${r.asked} в листе Total записан как ${r.used.join(', ')} — выгружается он.`);
       const totalIds = total.slice(1).map((r) => String((r || [])[0] ?? '').trim()).filter(Boolean);
-      if (res.missing.length) say(`⚠️ Нельзя выгрузить: ${res.missing.join(', ')}`);
+      // дилер есть в Total, но обе ячейки площадки пусты — кабинета на ней нет (Dealer_BYD_shymcity без Яндекса, 21.12.2026):
+      // выгрузка «всех площадок» по дилеру не должна падать; заполненная наполовину строка — по-прежнему ошибка
+      const half = new Set(halfFilled.map(idKey));
+      // реестр не прочитан — кабинет мог быть записан только в нём, тогда это сбой, а не «нет кабинета»
+      const noCabinet = registryFailed ? [] : res.missing.filter((m) => !half.has(idKey(m)) && totalIds.some((t) => idKey(t) === idKey(m)));
+      if (noCabinet.length) say(`ℹ️ Нет кабинета ${P.name} (в листе Total пусто: ${P.halfLabel}) — площадка пропущена: ${noCabinet.join(', ')}`);
+      const missing = res.missing.filter((m) => !noCabinet.includes(m));
+      if (missing.length) say(`⚠️ Нельзя выгрузить: ${missing.join(', ')}`);
       // запрошенный дилер, которого нельзя выгрузить, — ошибка запуска, а не тихий успех с нулём строк
-      for (const m of res.missing) {
+      for (const m of missing) {
         const like = similarIds(m, totalIds);
-        const why = totalIds.some((t) => idKey(t) === idKey(m)) ? `в листе Total дилер есть, но для ${P.name} не заполнены ${P.halfLabel}`
+        const why = totalIds.some((t) => idKey(t) === idKey(m)) ? `в листе Total дилер есть, но для ${P.name} заполнено только одно из полей: ${P.halfLabel}`
           : like.length ? `такого ID нет в листе Total, похожий ID: ${like.join(', ')} — запишите Dealer_ID одинаково в Registry Autoreport Hub и в Total`
             : 'его нет в листе Total';
         detail.failed.push({ dealer: m, error: `Дилер не подключён к выгрузке ${P.name}: ${why}` });
