@@ -142,10 +142,18 @@ export function editDistance(a, b) {
   return d[b.length];
 }
 
-/** Похожие имена: отличаются 1–3 символами (опечатка) — то же правило, что в планировщике (public/mp-calc.js similarNames). */
+/** Имена отличаются только словами с цифрами (g80 / gv80, 2025 / 2026) — разные модели или годы, а не опечатка. */
+function numDiff(a, b) {
+  const x = a.split('_'), y = b.split('_');
+  if (x.length !== y.length) return false;
+  const d = x.map((t, i) => [t, y[i]]).filter(([s, t]) => s !== t);
+  return d.length > 0 && d.every(([s, t]) => /\d/.test(s) && /\d/.test(t));
+}
+
+/** Похожие имена: отличаются 1–3 символами (опечатка), но не моделью/годом — то же правило, что в планировщике (public/mp-calc.js similarNames). */
 export function similarNames(name, names) {
   const k = nameKey(name);
-  return names.filter((n) => { const x = nameKey(n); return x !== k && k.length >= 8 && editDistance(x, k) <= 3; });
+  return names.filter((n) => { const x = nameKey(n); return x !== k && k.length >= 8 && editDistance(x, k) <= 3 && !numDiff(x, k); });
 }
 
 /**
