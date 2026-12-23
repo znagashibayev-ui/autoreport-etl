@@ -240,8 +240,8 @@ function processMetaRows_(rows, disp) {
     camp = mapCampaignForAccount(camp, r._act);            // M7
     if (!camp) return;
 
-    var pick = metaResultFor_(r, (r._goals && r._goals[r.adset_id]) || {});
     var meta = (r._goals && r._goals[r.adset_id]) || {};
+    var pick = metaLeadsAllFor_(r, meta) || metaResultFor_(r, meta);
 
     Logger.log('   [' + camp + ' / ' + (r.adset_name || '?') + '] goal=' +
                (meta.goal || r.optimization_goal || '—') + ' event=' + (meta.event || '—') +
@@ -262,6 +262,29 @@ function processMetaRows_(rows, disp) {
     out.push([disp, k, s.impr, s.reach, s.clicks, Math.round(s.conv), s.cost]);
   });
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// «ЛИДЫ» ВМЕСТО КВАЛИФИЦИРОВАННЫХ — как MLO_ACCOUNTS в etl/platforms/meta.mjs (отчёт и медиаплан считают одинаково)
+// ---------------------------------------------------------------------------
+var META_LEADS_ALL_ACCOUNTS = { '1956899568474033': 1, '1587704035803449': 1 }; // Hyundai KZ, Chery KZ
+
+/** Ad set с целью «квалифицированные лиды» в таком кабинете → все лиды (lead, иначе лид-формы + пиксель). Иначе null. */
+function metaLeadsAllFor_(r, meta) {
+  if (META_LEADS_ALL_ACCOUNTS[String(r._act || '').replace(/^act_/, '')] !== 1) return null;
+  var goal = String(meta.goal || r.optimization_goal || '').toUpperCase();
+  var qualified = goal === 'QUALITY_LEAD' || goal === 'CONVERSION_LEADS' || (r.results || []).some(function (it) {
+    return it && /qualif|quality_lead|conversion_lead/i.test(String(it.indicator || ''));
+  });
+  if (!qualified) return null;
+  var lead = null, form = 0, site = 0;
+  (r.actions || []).forEach(function (a) {
+    var t = String(a.action_type || '').toLowerCase(), v = parseFloat(a.value) || 0;
+    if (t === 'lead') lead = Math.max(lead === null ? 0 : lead, v);
+    if (t === 'onsite_conversion.lead_grouped') form = Math.max(form, v);
+    if (t === 'offsite_conversion.fb_pixel_lead') site = Math.max(site, v);
+  });
+  return { value: lead !== null ? lead : form + site, source: 'Лиды вместо квалифицированных (' + goal + ')' };
 }
 
 // ---------------------------------------------------------------------------
@@ -433,7 +456,7 @@ function metaDiagCampaign(dealerId, campaignPart, df, dt) {
       hit++;
       var meta = goals[r.adset_id] || {};
       var acts = metaActionsMap_(r.actions, r.conversions);
-      var pick = metaResultFor_(r, meta);
+      var pick = metaLeadsAllFor_(r, meta) || metaResultFor_(r, meta);
       Logger.log('═══ act_' + actId + ' | ' + r.campaign_name + ' / ' + r.adset_name);
       Logger.log('objective=' + r.objective +
                  ' | optimization_goal=' + (meta.goal || r.optimization_goal) +

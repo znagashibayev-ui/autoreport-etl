@@ -16,8 +16,8 @@ export const MG_PLATFORMS = [
 ];
 const MG_FX_TOKENS = { google: 'Google Ads', gads: 'Google Ads', youtube: 'Google Ads', meta: 'Meta', facebook: 'Meta', instagram: 'Meta', tiktok: 'TikTok', yandex: 'Yandex' };
 const DEFAULT_ADS_SHEET = 'Ads Data';
-// Не срезать до Hub: эти дилер×площадка считаются в ETL по своим правилам (MLO_ACCOUNTS в platforms/meta.mjs), а Hub — по квалифицированным.
-// Distributor_Hyundai в Registry Hub нет, поэтому его и так не срезает; Distributor_Chery есть — исключаем явно.
+// Не срезать до Hub: «Лиды вместо квалифицированных» (MLO_ACCOUNTS в platforms/meta.mjs = META_LEADS_ALL_ACCOUNTS в hub/03_Meta.gs).
+// Hub считает так же, но по месячной сумме ad set, а ETL — по дням; чтобы поздние лиды за прошлые дни не срезались — исключаем явно.
 export const NO_CAP = new Set(['distributor_chery|Meta']);
 
 /** mgPlatformOf_ + mgPlatformByToken_ (Gaps_Fix.gs). */
