@@ -62,12 +62,6 @@ jobs:
         if: env.SKIP != '1'
         run: node etl/quiet.mjs etl/gaps.mjs
 
-      # план «Общий бюджет» (S) ушёл от утверждённого из-за долей кампаний — раздать разницу и оставить уведомление (etl/mp_autofix.mjs)
-      - name: Автовыравнивание плана
-        if: always() && env.SKIP != '1'
-        continue-on-error: true
-        run: node etl/quiet.mjs etl/mp_autofix.mjs
-
       # Текущие дневные бюджеты кампаний из кабинетов → «Медиапланы» → «Новая кампания». Ошибка не ломает недолёты.
       - name: Дневные бюджеты из кабинетов
         if: always() && env.SKIP != '1'

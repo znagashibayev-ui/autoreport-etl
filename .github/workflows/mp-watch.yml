@@ -49,9 +49,3 @@ jobs:
 
       - name: Снимок и журнал медиаплана
         run: node etl/quiet.mjs etl/mp_watch.mjs
-
-      # план «Общий бюджет» (S) ушёл от утверждённого из-за долей кампаний — раздать разницу и оставить уведомление (etl/mp_autofix.mjs)
-      - name: Автовыравнивание плана
-        if: always() && env.SKIP != '1'
-        continue-on-error: true
-        run: node etl/quiet.mjs etl/mp_autofix.mjs

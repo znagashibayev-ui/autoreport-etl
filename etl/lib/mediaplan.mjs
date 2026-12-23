@@ -410,36 +410,3 @@ export function mergeChanges(entries) {
   }
   return [...by.values()].filter((c) => !same(c.old ?? '', c.new ?? '')); // туда и обратно — нечего возвращать
 }
-
-/**
- * Автовыравнивание площадки: доли кампаний должны давать ровно 100%, иначе «Общий бюджет» S площадки уходит от утверждённого.
- * Кампании, чью долю правили руками (locked), остаются как есть; разница раздаётся остальным пропорционально их долям.
- * Если править некому (все тронуты или все 0) — ops пустой, reason объясняет.
- * @returns {{ops: object[], moves: {name, row, fromShare, toShare, fromDaily, toDaily, fromS, toS}[], reason?: string, sum: number}}
- */
-export function autoFixOps(mp, d1, locked = []) {
-  const own = mp.rows.filter((r) => r.d1 === d1 && r.name);
-  const sum = own.reduce((s, r) => s + (r.share || 0), 0);
-  if (!own.length) return { ops: [], moves: [], sum, reason: 'у площадки нет кампаний' };
-  if (Math.abs(sum - 1) < 1e-9) return { ops: [], moves: [], sum, reason: 'доли кампаний площадки уже 100%: план S сейчас ровно равен бюджету площадки из листа. Утверждённый план отличается, потому что его утвердили, когда часть бюджета площадки не была распределена (доли не 100%), или в листе изменили бюджет площадки, курс или дни. Если текущий план верный — «Утвердить текущий план»' };
-  const keep = new Set(locked.map((n) => String(n).toLowerCase()));
-  const fixed = own.filter((r) => keep.has(r.name.toLowerCase()));
-  const free = own.filter((r) => !keep.has(r.name.toLowerCase()) && r.share > 0);
-  const room = 1 - fixed.reduce((s, r) => s + (r.share || 0), 0);
-  if (!free.length) return { ops: [], moves: [], sum, reason: 'все кампании площадки правили руками — раздать разницу некому' };
-  if (room <= 0) return { ops: [], moves: [], sum, reason: 'кампании, которые правили руками, уже забрали весь бюджет площадки' };
-  const shares = exactShares(free.map((r) => r.share)).map((s) => Math.round(s * room * 1e9) / 1e9);
-  // остаток округления — самой большой из свободных, чтобы сумма с тронутыми была ровно 1
-  const total = fixed.reduce((s, r) => s + r.share, 0) + shares.reduce((s, v) => s + v, 0);
-  let big = 0; shares.forEach((v, i) => { if (v > shares[big]) big = i; });
-  shares[big] = Math.round((shares[big] + 1 - total) * 1e9) / 1e9;
-  const ops = []; const moves = [];
-  free.forEach((r, i) => {
-    if (Math.abs(shares[i] - r.share) < 1e-12) return;
-    const k = r.share > 0 ? shares[i] / r.share : 0;
-    ops.push({ row: r.row, col: mp.meta.cols.share, value: shares[i], expect: r.name });
-    moves.push({ name: r.name, row: r.row, fromShare: r.share, toShare: shares[i], fromDaily: r.daily, toDaily: Math.round(r.daily * k * 100) / 100,
-      fromS: r.total, toS: Math.round(r.total * k * 100) / 100 });
-  });
-  return { ops, moves, sum };
-}
