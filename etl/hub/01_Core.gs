@@ -294,6 +294,11 @@ function num_(v) {
 // ---------------------------------------------------------------------------
 function periodForMonth_(y, m, lastDayDate) {           // m: 0..11
   var last = lastDayDate || new Date(y, m + 1, 0);
+  // не дальше вчерашнего дня: незаконченный месяц, выбранный вручную, иначе брал сегодня и подписывался последним числом
+  var now = new Date();
+  var yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (last > yesterday) last = yesterday;
+  if (last < new Date(y, m, 1)) throw new Error('За ' + HUB.MONTHS[m] + ' ' + y + ' ещё нет ни одного завершённого дня — выгружать нечего');
   return {
     header: 'месяц ' + HUB.MONTHS[m],
     dFrom: makeDateStr(y, m + 1, 1),

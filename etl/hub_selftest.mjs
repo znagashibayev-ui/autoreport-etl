@@ -16,6 +16,18 @@ assert.equal(formatDate(serialToDate(46348), 'Asia/Almaty', 'dd.MM.yyyy'), '22.1
 assert.equal(formatDate(serialToDate(46348.25), 'Asia/Almaty', 'dd.MM.yyyy HH:mm'), '22.11.2026 06:00');
 assert.deepEqual(chunks('ab\u{1F50E}cd', 3), ['ab', '\u{1F50E}c', 'd'], 'эмодзи не режется');
 
+// --- период не заходит дальше вчерашнего дня ---
+{
+  const sheets = new Map([['Config', [['Параметр', 'Значение']]]]);
+  const { ctx } = buildHub({ sheets, props: {}, secretKeys: new Set(), tokenFor2: () => '', getToken: () => 'x', http: () => { throw new Error('сеть'); }, log: () => {}, saveHub: () => {} });
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const p = ctx.customPeriod(y.getFullYear(), y.getMonth() + 1)[0];
+  assert.equal(p.disp, formatDate(y, 'Asia/Almaty', 'dd.MM.yyyy'), 'незаконченный месяц — по вчера');
+  assert.equal(p.dTo, formatDate(y, 'Asia/Almaty', 'yyyy-MM-dd'));
+  assert.equal(ctx.parseMonthRange('2026-11')[0].disp, '30.11.2026', 'законченный месяц — целиком');
+  assert.throws(() => ctx.customPeriod(y.getFullYear() + 1, 1), /нет ни одного завершённого дня/);
+}
+
 // --- таблицы ---
 const MP = '1Abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
 const mpValues = [
