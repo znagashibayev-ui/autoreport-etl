@@ -9,7 +9,7 @@ import { SHEETS_SCOPE, tokenProvider } from './lib/google.mjs';
 import { readSheet, readMonthSheet } from './lib/sheets.mjs';
 import { buildInserts, monthRange, sqlLiteral } from './lib/sql.mjs';
 import { d1ExecFile, d1Query } from './lib/cloudflare.mjs';
-import { HUB_ID } from './platforms/googleads.mjs';
+import { readHubTab } from './lib/hub_tabs.mjs';
 import { parseAds, parseAdsRegistry, parseMapping } from './lib/hubcap.mjs';
 import { buildCabinetGaps, buildGaps, groupOf, registryTitles } from './lib/gaps.mjs';
 import { parseMonthSheet, sheetName } from './lib/mediaplan.mjs';
@@ -87,7 +87,7 @@ async function main() {
     prog.source('Autoreport Hub → лист Registry', true);
     const only = String(process.env.DEALERS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const token = tokenProvider([SHEETS_SCOPE, DRIVE_SCOPE]);
-    const regValues = await readSheet(token, HUB_ID, 'Registry');
+    const regValues = readHubTab('Registry');
     const titles = registryTitles(regValues);
     // «Проекты команды» → какие медиапланы подсвечивать; ошибка здесь не мешает недолётам
     try {
@@ -106,7 +106,8 @@ async function main() {
     } catch (e) {
       console.log('⚠️ «Проекты команды» не прочитаны: ' + e.message);
     }
-    const mapping = parseMapping(await readSheet(token, HUB_ID, 'Mapping').catch(() => []));
+    let mapping = {};
+    try { mapping = parseMapping(readHubTab('Mapping')); } catch (e) { console.log('⚠️ Mapping не прочитан — без переименований: ' + e.message); }
     const onlySet = new Set(only.map((d) => d.toLowerCase()));
     const registry = parseAdsRegistry(regValues).filter((r) => !onlySet.size || onlySet.has(r.id.toLowerCase()));
     // Сверка ID медиапланов с листом Total (cc_dealers): регистр не мешает (сравнение без учёта регистра), но ID,

@@ -20,11 +20,12 @@ import { buildDictionaries } from './lib/classify.mjs';
 import { applyRates, buildFx, stripEmptyRows } from './lib/fx.mjs';
 import { buildInserts, sqlLiteral } from './lib/sql.mjs';
 import { d1ExecFile, d1Query } from './lib/cloudflare.mjs';
+import { readHubTab } from './lib/hub_tabs.mjs';
 import { compareAggregates } from './lib/compare.mjs';
 import { chunkDates, parseGoals, yandexDealerRows } from './platforms/yandex.mjs';
 import { chunkDates30, tiktokDealerRows } from './platforms/tiktok.mjs';
 import { metaDealerRows } from './platforms/meta.mjs';
-import { HUB_ID, googleDealerRows, monthsOf, parseHubOverrides, parseHubRegistry } from './platforms/googleads.mjs';
+import { googleDealerRows, monthsOf, parseHubOverrides, parseHubRegistry } from './platforms/googleads.mjs';
 import { d1HttpRun, makeProgress } from './lib/progress.mjs';
 import { MA_REGISTRY_ID, MA_TABS, expandAccounts, parseRegistry } from './lib/multiaccount.mjs';
 import { awarenessZeroOut } from './lib/zeroout.mjs';
@@ -123,7 +124,8 @@ const PLATFORMS = {
         .filter(([, v]) => !v).map(([k]) => k);
       if (lost.length) throw new Error('Нет секретов GitHub для Google Ads: ' + lost.join(', ') + ' (Settings → Secrets and variables → Actions)');
       try {
-        const [reg, ov] = await Promise.all([readSheet(token, HUB_ID, 'Registry'), readSheet(token, HUB_ID, 'Overrides').catch(() => [])]);
+        const reg = readHubTab('Registry'); let ov = [];
+        try { ov = readHubTab('Overrides'); } catch (e) { say(`⚠️ Overrides не прочитаны — без ручных поправок. ${e.message}`); }
         return { keys, hub: { registry: parseHubRegistry(reg), overrides: parseHubOverrides(ov) } };
       } catch (e) {
         say(`⚠️ Autoreport Hub не прочитан — конверсии Google без правил Hub (как в Apps Script при той же ошибке). ${e.message}`);
@@ -141,8 +143,8 @@ const PLATFORMS = {
 async function hubCap(rows, platform, start, end, token, say, detail) {
   let registry; let mapping = {};
   try {
-    registry = parseAdsRegistry(await readSheet(token, HUB_ID, 'Registry'));
-    mapping = parseMapping(await readSheet(token, HUB_ID, 'Mapping').catch(() => []));
+    registry = parseAdsRegistry(readHubTab('Registry'));
+    try { mapping = parseMapping(readHubTab('Mapping')); } catch (e) { say(`⚠️ Mapping не прочитан — срез без переименований. ${e.message}`); }
   } catch (e) {
     say(`⚠️ Срез до Hub не выполнен: Autoreport Hub не прочитан. ${e.message}`);
     return;

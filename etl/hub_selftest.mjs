@@ -2,6 +2,7 @@
 // Запуск: TZ=Asia/Almaty node etl/hub_selftest.mjs
 import assert from 'node:assert/strict';
 import { buildHub, runMode, mergeRegistryStatus, saveSql, totalTokens, nextPacificMidnight, quotaInfo } from './hub_run.mjs';
+import { readHubTab } from './lib/hub_tabs.mjs';
 import { chunks, formatDate, parseDateCell, serialToDate, fromJsonGrid, toJsonGrid } from './lib/gas.mjs';
 
 assert.equal(new Date(2026, 0, 1).getTimezoneOffset(), -300, 'запускайте с TZ=Asia/Almaty');
@@ -26,6 +27,13 @@ assert.deepEqual(chunks('ab\u{1F50E}cd', 3), ['ab', '\u{1F50E}c', 'd'], 'эмо�
   assert.equal(p.dTo, formatDate(y, 'Asia/Almaty', 'yyyy-MM-dd'));
   assert.equal(ctx.parseMonthRange('2026-11')[0].disp, '30.11.2026', 'законченный месяц — целиком');
   assert.throws(() => ctx.customPeriod(y.getFullYear() + 1, 1), /нет ни одного завершённого дня/);
+}
+
+// --- настройки для ETL читаются из D1: даты Overrides — текстом, как их ждёт разбор ---
+{
+  const data = JSON.stringify([['dealer_id', 'date_from'], ['A', { $d: '2026-08-31T19:00:00.000Z' }]]);
+  assert.deepEqual(readHubTab('Overrides', () => [{ name: 'Overrides', data }])[1], ['A', '2026-09-01']);
+  assert.throws(() => readHubTab('Registry', () => []), /нет вкладки Registry/);
 }
 
 // --- таблицы ---
