@@ -2,6 +2,7 @@
   "_": "Кабинет Meta (ID без act_) → Dealer_ID в отчёте. Пусто — кабинет в отчёт не пишется. Первое слово после Dealer_ — бренд-группа на дашборде. Crystal_Haval_Astana, Crystal_Haval_Karaganda, TANKARB_Almaty уже есть в All_Tokens (Google/Яндекс) без кабинета Meta — их Meta добавляется к ним. 06.11.2026.",
   "accounts": {
     "1925912145007648": "Dealer_Haval_Aktau",
+    "866946776326304": "Dealer_Haval_Kostanay",
     "805657005646660": "Dealer_Haval_Atyrau",
     "1127154012854634": "Crystal_Haval_Karaganda",
     "2001330897298846": "Dealer_Tank_Crystal_Karaganda",
