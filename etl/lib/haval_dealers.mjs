@@ -93,7 +93,7 @@ export function toDaily(spendRows, write, defaultBrand = null) {
       Impressions: r.impressions, Reach: null, Clicks: r.clicks, Conversions: r.meta_leads,
       Spend_KZT: null, Spend_USD: r.spend,                 // натив кабинета (USD); applyRates пересчитает по курсам сайта
       Marketing_Objective: null, Campaign_Type: null,
-      Car_Brand: r.mark || defaultBrand, Car_Model: null // кабинет без марки в справочнике воркера → марка задания
+      Car_Brand: r.mark || defaultBrand || (m.dealerId.match(/_(Haval|Tank)_/) || [])[1] || null, Car_Model: null // кабинет без марки в справочнике воркера → марка задания или из Dealer_ID
     });
   }
   return out;
