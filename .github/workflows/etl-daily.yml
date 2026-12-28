@@ -33,6 +33,11 @@ on:
         type: choice
         default: '0'
         options: ['0', '1']
+      prev_month:
+        description: 'Прошлый месяц: auto = раз в неделю (ночь на понедельник), only = сейчас и только он, off = нет'
+        type: choice
+        default: 'auto'
+        options: ['auto', 'only', 'off']
   push:
     branches: [selftest-etl]
 
@@ -52,7 +57,7 @@ defaults:
 jobs:
   etl:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
       GCP_SERVICE_ACCOUNT: autoreport-github@astana-motors-accounts.iam.gserviceaccount.com
@@ -84,6 +89,7 @@ jobs:
             echo "END=${{ inputs.end }}" >> "$GITHUB_ENV"
             echo "DEALERS=${{ inputs.dealers }}" >> "$GITHUB_ENV"
             echo "NO_WRITE=${{ inputs.no_write }}" >> "$GITHUB_ENV"
+            echo "PREV_MONTH=${{ inputs.prev_month }}" >> "$GITHUB_ENV"
           else
             echo "PLATFORM=yandex tiktok meta google" >> "$GITHUB_ENV"
           fi
@@ -96,8 +102,18 @@ jobs:
       - name: Пауза?
         run: node etl/guard.mjs etl
 
-      - name: Выгрузка
+      - name: Курс месяца
+        # нет курса на текущий месяц — ставится курс Нацбанка на 1-е число; курс с сайта главнее
+        if: env.SKIP != '1' && env.DEALERS == ''
+        continue-on-error: true
+        run: node etl/quiet.mjs etl/auto_rate.mjs
+
+      - name: Прошлый месяц?
         if: env.SKIP != '1'
+        run: node etl/prev_month.mjs
+
+      - name: Выгрузка
+        if: env.SKIP != '1' && env.PREV_MONTH != 'only'
         # площадки по очереди; ошибка одной не останавливает остальные, но помечает запуск красным
         run: |
           rc=0
@@ -108,3 +124,14 @@ jobs:
         # после выгрузки всех дилеров (с записью — ночная, без записи — дневная сверка с кабинетами в 12:10): недолёты по свежим итогам кабинетов
         if: always() && env.SKIP != '1' && env.DEALERS == ''
         run: node etl/quiet.mjs etl/gaps.mjs
+
+      - name: Прошлый месяц
+        # поздние правки кабинетов: раз в неделю прошлый месяц перечитывается целиком; если кабинет отдал заметно меньше, чем есть
+        # в базе, данные дилера остаются прежними (KEEP_DROPS), а запуск помечается красным
+        if: "!cancelled() && env.SKIP != '1' && env.PREV_START != ''"
+        env:
+          KEEP_DROPS: '1'
+        run: |
+          rc=0
+          for p in $PLATFORM; do PLATFORM=$p START=$PREV_START END=$PREV_END node etl/quiet.mjs etl/run_platform.mjs || rc=1; done
+          exit $rc

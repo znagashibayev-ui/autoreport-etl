@@ -21,6 +21,11 @@ on:
         type: choice
         default: '0'
         options: ['0', '1']
+      prev_month:
+        description: '1 = сейчас перечитать и прошлый месяц (сам — раз в неделю, в ночь на понедельник)'
+        type: choice
+        default: '0'
+        options: ['0', '1']
 
 permissions:
   contents: read
@@ -47,6 +52,7 @@ jobs:
       FROM: ${{ inputs.from }}
       TO: ${{ inputs.to }}
       NO_WRITE: ${{ inputs.no_write }}
+      PREV_MONTH: ${{ inputs.prev_month }}
     steps:
       - uses: actions/checkout@v4
 
