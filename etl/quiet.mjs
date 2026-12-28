@@ -34,7 +34,7 @@ const full = [r.stdout || '', r.stderr || '', r.error ? 'spawn: ' + r.error.mess
 const lines = full.split('\n').length;
 
 // Журнал в базу: при ошибке всегда, при успехе — только для основных заданий.
-const KEEP_OK = new Set(['run_platform', 'gaps', 'bq_bridge', 'sync_sheets', 'haval_spend', 'google_mcc', 'token_health', 'portal_apply']);
+const KEEP_OK = new Set(['run_platform', 'gaps', 'bq_bridge', 'sync_sheets', 'haval_spend', 'google_mcc', 'token_health', 'portal_apply', 'auto_rate']);
 if (process.env.CLOUDFLARE_API_TOKEN && (code !== 0 || KEEP_OK.has(name))) {
   try {
     const { d1ExecFile } = await import('./lib/cloudflare.mjs');

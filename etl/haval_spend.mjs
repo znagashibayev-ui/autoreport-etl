@@ -11,6 +11,7 @@ import { d1ExecFile, d1Query } from './lib/cloudflare.mjs';
 import { buildInserts, buildReplaceFile, sqlLiteral } from './lib/sql.mjs';
 import { applyRates, buildFx } from './lib/fx.mjs';
 import { DAILY_COLUMNS } from './migrate_bq.mjs';
+import { isWeeklyDay, prevMonth, shrunk } from './lib/prev_month.mjs';
 import { PLATFORM, loadMap, nightlyMeta, plan, toDaily } from './lib/haval_dealers.mjs';
 
 // BRAND=changan — тот же загрузчик для воркера fb-leads-changan (таблица changan_spend, свои ключ и список кабинетов).
@@ -145,6 +146,8 @@ async function main() {
     if (!key) throw new Error(`Не задан секрет ${BRAND.key} (GitHub → Settings → Secrets and variables → Actions)`);
     if (Boolean(from) !== Boolean(to)) throw new Error('Для истории укажите и начало, и конец');
     const parts = from ? chunks(from, to) : [{ days: 28 }];
+    // раз в неделю — ещё и весь прошлый месяц: правки старше 28 дней тоже попадают в отчёт сами
+    if (!from && (process.env.PREV_MONTH === '1' || isWeeklyDay())) parts.push({ ...prevMonth(), auto: true });
     // Кабинеты → дилеры отчёта (daily_statistics, Meta). Ночная выгрузка Meta важнее: её кабинеты и дилеры не трогаем.
     const map = loadMap(BRAND_NAME);
     const nightly = nightlyMeta(d1Query(`SELECT Dealer_ID, account_id FROM cc_dealers WHERE Platform = ${sqlLiteral(PLATFORM)}`));
@@ -168,6 +171,17 @@ async function main() {
       for (const m of fx.missing) say(`  ❌ Нет курса USD за ${m.month} (${m.Dealer_ID}) — расход в тенге пустой; задайте курс на сайте («Курсы валют»).`);
       const ids = [...new Set([...write.values()].map((m) => m.dealerId))];
       if (ids.length) say(`  В отчёт (Meta): дилеров ${ids.length}, строк ${daily.length}, расход ${daily.reduce((s, r) => s + (r.Spend_Native || 0), 0).toFixed(2)} USD`);
+      if (q.auto) {
+        const before = d1Query(`SELECT Dealer_ID, SUM(IFNULL(Spend_Native, 0)) AS spend FROM daily_statistics WHERE Platform = ${sqlLiteral(PLATFORM)} ` +
+          `AND Date BETWEEN ${sqlLiteral(period.from)} AND ${sqlLiteral(period.to)} GROUP BY 1`).filter((r) => ids.includes(r.Dealer_ID));
+        const after = new Map();
+        for (const r of daily) after.set(r.Dealer_ID, (after.get(r.Dealer_ID) || 0) + (r.Spend_Native || 0));
+        const lost = shrunk(before, after, 20);
+        if (!rows.length || lost.length) {
+          throw new Error(`Прошлый месяц ${period.from}..${period.to} не перезаписан: кабинеты отдали меньше, чем есть в базе` +
+            (lost.length ? ` (${lost.map((x) => `${x.dealer}: ${Math.round(x.now)} вместо ${Math.round(x.was)} $`).join('; ')})` : '') + '. Последние 28 дней записаны.');
+        }
+      }
       if (!noWrite) {
         let sql = replaceSql(period, rows);
         if (ids.length) {

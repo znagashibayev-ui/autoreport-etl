@@ -33,6 +33,7 @@ import { applyHubCap, parseAdsRegistry, parseMapping } from './lib/hubcap.mjs';
 import { DAILY_COLUMNS } from './migrate_bq.mjs';
 import { idKey, resolveDealerIds, similarIds } from './lib/dealer_ids.mjs';
 import { cabinetRecords } from './lib/gaps.mjs';
+import { shrunk } from './lib/prev_month.mjs';
 
 const SCRIPT_TZ = 'Asia/Qyzylorda';
 const QUOTA_PAUSE_MS = Number(process.env.QUOTA_PAUSE_MS || 90000);
@@ -317,13 +318,27 @@ async function main() {
       const still = detail.failed.filter((f) => limited.includes(f.dealer)).length;
       say(still ? `⚠️ После повтора лимит остался у ${still} дилер. — их прежние данные не тронуты.` : '✅ Повтор после лимита прошёл у всех.');
     }
-    const okDealers = [...byDealer.keys()].filter((k) => byDealer.get(k) !== null);
+    let okDealers = [...byDealer.keys()].filter((k) => byDealer.get(k) !== null);
     let allRows = [];
     for (const k of okDealers) allRows = allRows.concat(byDealer.get(k));
     const fx = applyRates(allRows, fxTables);
     allRows = stripEmptyRows(allRows);
     const zeroed = awarenessZeroOut(allRows, keep);
     if (zeroed.rows) say(`Awareness: обнулено ${zeroed.convs} конверсий в ${zeroed.rows} строках (как в Apps Script).`);
+    // KEEP_DROPS=1 (автоперезагрузка прошлого месяца): кабинет отдал заметно меньше, чем есть в базе, — данные дилера не трогаем
+    if (process.env.KEEP_DROPS === '1' && okDealers.length) {
+      const before = d1Query(`SELECT Dealer_ID, SUM(IFNULL(Spend_Native, 0)) AS spend FROM daily_statistics WHERE Platform = ${sqlLiteral(P.name)} ` +
+        `AND Date BETWEEN ${sqlLiteral(start)} AND ${sqlLiteral(end)} GROUP BY 1`).filter((r) => okDealers.includes(r.Dealer_ID));
+      const after = new Map();
+      for (const r of allRows) after.set(r.Dealer_ID, (after.get(r.Dealer_ID) || 0) + (r.Spend_Native || 0));
+      const lost = shrunk(before, after, P.cur === '₸' ? 10000 : 20);
+      for (const x of lost) {
+        detail.failed.push({ dealer: x.dealer, error: `Кабинет отдал за ${start} — ${end} меньше, чем есть в базе: ${Math.round(x.now)} вместо ${Math.round(x.was)} ${P.cur}. Прежние данные сохранены; если правка верная, перезагрузите месяц вручную.` });
+      }
+      const skip = new Set(lost.map((x) => x.dealer));
+      okDealers = okDealers.filter((d) => !skip.has(d));
+      allRows = allRows.filter((r) => !skip.has(r.Dealer_ID));
+    }
     if (allRows.length) await hubCap(allRows, P.name, start, end, token, say, detail);
     detail.dealers = okDealers.length;
     detail.rows = allRows.length;
