@@ -40,6 +40,7 @@ export function lastRates(rows, month) {
 export function decide({ month, rows, nbk, wasFallback }) {
   const own = rows.find((r) => r.month === month && !r.Platform && !r.Dealer_ID);
   if (own && !wasFallback) return null;
+  if (!own && new Set(rows.filter((r) => r.month === month && r.Platform && !r.Dealer_ID && Number(r.usd) > 0).map((r) => r.Platform)).size >= 4) return null; // все площадки заданы вручную
   const last = lastRates(rows, month);
   const good = nbk && plausible(nbk.usd, last.usd) && plausible(nbk.eur, last.eur);
   if (good) return { usd: nbk.usd, eur: nbk.eur, source: 'nbk' };
