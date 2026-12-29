@@ -410,3 +410,20 @@ export function mergeChanges(entries) {
   }
   return [...by.values()].filter((c) => !same(c.old ?? '', c.new ?? '')); // туда и обратно — нечего возвращать
 }
+
+/** Что было в листе на площадках, когда считали автоправку: бюджет площадки и дневные бюджеты кампаний. */
+export function planSnapshot(mp, platforms) {
+  const t = totalsOfPlatforms(mp.meta);
+  return Object.fromEntries(platforms.map((p) => [p, { gross: t[p] || 0, rows: mp.rows.filter((r) => r.name && r.d1 === p).map((r) => [nameKey(r.name), r.daily || 0]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)) }]));
+}
+/** Лист не менялся с момента расчёта: те же кампании, бюджеты и бюджет площадки. */
+export function sameSnapshot(snapshot, mp) {
+  const now = planSnapshot(mp, Object.keys(snapshot || {}));
+  return Object.entries(snapshot || {}).every(([p, was]) => Math.abs(was.gross - now[p].gross) < 1 && was.rows.length === now[p].rows.length &&
+    was.rows.every(([name, daily], i) => name === now[p].rows[i][0] && Math.abs(daily - now[p].rows[i][1]) < 0.01));
+}
+function totalsOfPlatforms(meta) {
+  const out = {};
+  for (const x of meta.platforms) { const k = { google: 'Google Ads', meta: 'Meta', tiktok: 'TikTok', yandex: 'Yandex' }[String(x.platform).toLowerCase()]; if (k) out[k] = (out[k] || 0) + x.gross; }
+  return out;
+}

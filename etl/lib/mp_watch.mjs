@@ -140,7 +140,8 @@ export function diffCells(prevCells, nextCells, labels) {
       const x = a[c] ?? ''; const y = b[c] ?? '';
       if (x === y) continue;
       n++;
-      if (changes.length < MAX_CHANGES) {
+      // прежний текст (имя кампании) храним и сверх лимита: по нему автодобавление узнаёт удалённые из листа
+      if (changes.length < MAX_CHANGES || (typeof x === 'string' && x)) {
         changes.push({ a1: colLetter(c) + (r + 1), row: labels.rows[r + 1] || 'Строка ' + (r + 1), col: labels.cols[c] || colLetter(c),
           old: x, new: y, kind: labels.kinds[r + 1] || 'plan' });
       }

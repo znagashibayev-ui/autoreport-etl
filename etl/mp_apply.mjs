@@ -18,7 +18,7 @@ const STEPS = {
   write: [45, 75, 'Пишем доли «% от бюджета» и новые кампании'],
   verify: [75, 100, 'Перечитываем лист и сверяем дневные бюджеты']
 };
-import { d1Platform, deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps } from './lib/mediaplan.mjs';
+import { d1Platform, deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps, sameSnapshot } from './lib/mediaplan.mjs';
 import { labelsOf, totalsOf } from './lib/mp_watch.mjs';
 import { watchRecords } from './lib/mp_watch.mjs';
 import { watchSql } from './lib/mp_watch_io.mjs';
@@ -186,12 +186,16 @@ async function applyOne(token, ch, prog) {
   if (op.type === 'rollback') return applyRollback(token, ch, op, prog);
   if (op.type === 'rebalance') return applyRebalance(token, ch, op, prog);
   const { plan, scope, allowOver } = op;
+  // автодобавление пишется только в тот лист, по которому считали, и только пока расчёт свежий
+  const stale = (why) => Object.assign(new Error(why + ' — не записано, автоматика пересчитает в следующий час'), { stale: true });
+  if (op.auto && Date.now() - Date.parse(ch.at) > 30 * 60000) throw stale('Расчёт устарел');
   prog.phase('read', ch.dealer);
   prog.source(`Медиаплан ${ch.dealer} → лист «${ch.sheet}» (таблица ${ch.ss.slice(0, 8)}…)`, true);
   const before = await readSheet(token, ch.ss, ch.sheet);
   // правки в таблице, сделанные руками до этой записи, — в журнал как «таблица», чтобы не приписать их админке
   logWatch(ch, before, 'table');
   let mp0 = parseMonthSheet(before);
+  if (op.auto && !sameSnapshot(op.snapshot, mp0)) throw stale('Лист изменился после расчёта');
   const pre = planToOps(mp0, plan, scope, { insert: true, allowOver });
   let added = 0;
   if (Object.keys(pre.inserts).length) {
@@ -237,7 +241,7 @@ async function main() {
     try {
       message = await applyOne(token, ch, prog);
     } catch (e) {
-      status = 'failed'; failed++;
+      status = e.stale ? 'stale' : 'failed'; if (!e.stale) failed++;
       message = String(e.message || e).slice(0, 1500);
     }
     console.log(`${ch.dealer} ${ch.month}: ${status === 'done' ? '✅' : '❌'} ${message}`);
