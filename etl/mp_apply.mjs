@@ -205,9 +205,10 @@ async function applyOne(token, ch, prog) {
   if (Object.keys(pre.inserts).length) {
     prog.phase('insert', Object.entries(pre.inserts).map(([p, n]) => p + ' +' + n).join(', '));
     const sheetId = await sheetIdOf(token, ch.ss, ch.sheet);
-    const { requests, clear } = insertRequests(mp0, pre.inserts, sheetId);
+    const { requests, clear, fill } = insertRequests(mp0, pre.inserts, sheetId);
     await api(token, ch.ss, ':batchUpdate', { requests });
     await api(token, ch.ss, '/values:batchClear', { ranges: clear.map((c) => q(ch.sheet) + '!' + c) });
+    if (fill.length) await api(token, ch.ss, '/values:batchUpdate', { valueInputOption: 'RAW', data: fill.map((f) => ({ range: q(ch.sheet) + '!' + f.cell, values: [[f.value]] })) });
     added = Object.values(pre.inserts).reduce((s, n) => s + n, 0);
     mp0 = parseMonthSheet(await readSheet(token, ch.ss, ch.sheet));
   }

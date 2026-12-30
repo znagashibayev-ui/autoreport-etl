@@ -303,17 +303,18 @@ export function planToOps(mp, plan, scope, opts = {}) {
  * Вставка пар строк «План/Факт» для новых кампаний: перед последней парой площадки (внутри диапазонов СУММЕСЛИ итога площадки),
  * копия этой пары (формулы, объединения, проверки данных) только в столбцах таблицы плана, затем очистка имени/инструмента/цели/ссылки/доли.
  * Площадки обрабатываются снизу вверх, поэтому номера строк исходного листа остаются верными.
- * @returns {{requests: object[], clear: string[]}} clear — ячейки A1 (без имени листа) в строках «План» новых пар после всех вставок
+ * @returns {{requests: object[], clear: string[], fill: {cell, value}[]}} clear и fill — ячейки A1 (без имени листа) новых пар после всех вставок
  */
 export function insertRequests(mp, inserts, sheetId) {
   const { meta, rows } = mp;
   const blocks = Object.entries(inserts).filter(([, n]) => n > 0).map(([d1, n]) => {
     const own = rows.filter((r) => r.d1 === d1);
     if (!own.length) throw new Error('В листе нет блока площадки ' + d1);
-    return { d1, n, at: Math.max(...own.map((r) => r.row)) }; // строка «План» последней пары (1-based)
+    const last = own.reduce((a, r) => (r.row > a.row ? r : a));
+    return { d1, n, at: last.row, platform: last.platform }; // строка «План» последней пары (1-based)
   }).sort((a, b) => b.at - a.at);
   const cols = meta.lastCol + 1;
-  const requests = []; const clear = [];
+  const requests = []; const clear = []; const fill = [];
   for (const b of blocks) {
     const s0 = b.at - 1; const k = 2 * b.n;
     requests.push({ insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: s0, endIndex: s0 + k }, inheritFromBefore: true } });
@@ -326,9 +327,12 @@ export function insertRequests(mp, inserts, sheetId) {
       const r = b.at + shift + 2 * i;
       for (const key of ['name', 'tool', 'goal', 'share']) if (meta.cols[key]) clear.push(meta.cols[key] + r);
       if (cols > 6) clear.push('G' + r); // «Ссылка»
+      // «Площадка» (A) в строках пары бывает формулой на чужую строку: после копирования она смотрит в пустоту, и «Общий бюджет» = 0
+      // (Tank, 29.12.2026) — пишем значением
+      if (b.platform) for (const row of [r, r + 1]) fill.push({ cell: 'A' + row, value: b.platform });
     }
   }
-  return { requests, clear };
+  return { requests, clear, fill };
 }
 
 /* ---------- удаление кампании и откат ---------- */
