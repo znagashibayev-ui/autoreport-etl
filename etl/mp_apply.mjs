@@ -18,7 +18,7 @@ const STEPS = {
   write: [45, 75, 'Пишем доли «% от бюджета» и новые кампании'],
   verify: [75, 100, 'Перечитываем лист и сверяем дневные бюджеты']
 };
-import { d1Platform, deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps, sameSnapshot } from './lib/mediaplan.mjs';
+import { budgetMismatch, d1Platform, deletePlan, insertRequests, mergeChanges, nameKey, parseMonthSheet, planToOps, rebalanceOps, rollbackOps, sameSnapshot } from './lib/mediaplan.mjs';
 import { labelsOf, totalsOf } from './lib/mp_watch.mjs';
 import { watchRecords } from './lib/mp_watch.mjs';
 import { watchSql } from './lib/mp_watch_io.mjs';
@@ -61,6 +61,16 @@ export async function sheetIdOf(token, ss, title, wait = 30000) {
   const s = (out.sheets || []).find((x) => x.properties.title === title);
   if (!s) throw new Error(`В таблице нет листа «${title}»`);
   return s.properties.sheetId;
+}
+
+/** Новая кампания в скрытой (свёрнутой) паре строк не видна человеку — раскрываем. Не вышло — запись всё равно в силе. */
+async function unhide(token, ch, rows) {
+  if (!rows.length) return;
+  try {
+    const sheetId = await sheetIdOf(token, ch.ss, ch.sheet);
+    await api(token, ch.ss, ':batchUpdate', { requests: rows.map((r) => ({ updateDimensionProperties: {
+      range: { sheetId, dimension: 'ROWS', startIndex: r - 1, endIndex: r + 1 }, properties: { hiddenByUser: false }, fields: 'hiddenByUser' } })) });
+  } catch (e) { console.log('Не раскрыть строки: ' + e.message); }
 }
 
 /** Снимок листа → журнал контроля медиаплана (cc_mp_log). Ошибка журнала не мешает записи. */
@@ -212,11 +222,13 @@ async function applyOne(token, ch, prog) {
     added = Object.values(pre.inserts).reduce((s, n) => s + n, 0);
     mp0 = parseMonthSheet(await readSheet(token, ch.ss, ch.sheet));
   }
-  const { ops } = planToOps(mp0, plan, scope, { allowOver });
+  const { ops, want } = planToOps(mp0, plan, scope, { allowOver });
   prog.phase('write', ops.length + ' ячеек');
   prog.source(`«${ch.sheet}» → ${[...new Set(ops.map((o) => o.col + o.row))].slice(0, 12).join(', ')}${ops.length > 12 ? ' …' : ''}`, true);
   prog.rows(ops.length);
   await api(token, ch.ss, '/values:batchUpdate', { valueInputOption: 'RAW', data: ops.map((o) => ({ range: q(ch.sheet) + '!' + o.col + o.row, values: [[o.value]] })) });
+  // только строки новых кампаний: скрытое человеком при переименовании не трогаем
+  await unhide(token, ch, ops.filter((o) => o.col === mp0.meta.cols.name && o.expect === '').map((o) => o.row));
   prog.phase('verify');
   const after = await readSheet(token, ch.ss, ch.sheet);
   logWatch(ch, after, 'admin');
@@ -225,10 +237,7 @@ async function applyOne(token, ch, prog) {
     `error = NULL, checked = ${sqlLiteral(new Date().toISOString())} WHERE dealer = ${sqlLiteral(ch.dealer)} AND month = ${sqlLiteral(ch.month)};`, 'mp-sheet');
   // проверка: дневные бюджеты, пересчитанные формулами таблицы, = запрошенным
   // одно имя в листе дважды (дубль, сделанный раньше) — сверяется сумма по всем его строкам
-  const off = plan.filter((c) => {
-    const same = mp.rows.filter((x) => nameKey(x.name) === nameKey(c.rename || c.name)); // после переименования строка — под новым именем
-    return !same.length || Math.abs(same.reduce((s, x) => s + x.daily, 0) - c.daily) > 0.05;
-  });
+  const off = plan.filter((c) => budgetMismatch(mp, c, want));
   if (off.length) throw new Error(`Записано, но дневной бюджет в таблице не совпал у: ${off.map((c) => c.name).join(', ')} — проверьте лист «${ch.sheet}»`);
   return `Записано в «${ch.sheet}»: ${ops.length} ячеек${added ? `, добавлено пар строк «План/Факт»: ${added}` : ''}. ` + JSON.parse(ch.summary).join('; ');
 }

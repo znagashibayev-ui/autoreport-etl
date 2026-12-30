@@ -296,7 +296,24 @@ export function planToOps(mp, plan, scope, opts = {}) {
       throw new Error(`Сумма бюджетов ${Math.round(tot + others)} ₸ не равна бюджету медиаплана ${Math.round(meta.budget)} ₸ — сбалансируйте перед записью`);
     }
   }
-  return { ops, summary, inserts };
+  // какой бюджет (₸, W) должна получить каждая кампания — для проверки после записи
+  const want = {};
+  for (const x of Object.values(byPlatform).flat()) want[nameKey(x.c.rename || x.c.name)] = (want[nameKey(x.c.rename || x.c.name)] || 0) + x.gross;
+  return { ops, summary, inserts, want };
+}
+
+/**
+ * Записалась ли кампания как просили. Сверяется дневной бюджет; если он другой только из-за формулы строки (делит не на то число
+ * дней, Hyundai Com Trans 30.12.2026) — решают деньги на месяц: W равен заказанному и «Общий бюджет» из него посчитан.
+ */
+export function budgetMismatch(mp, c, want) {
+  const key = nameKey(c.rename || c.name);
+  const same = mp.rows.filter((r) => nameKey(r.name) === key);
+  if (!same.length) return true;
+  const sum = (k) => same.reduce((s, r) => s + (r[k] || 0), 0);
+  if (Math.abs(sum('daily') - c.daily) <= 0.05) return false;
+  const gross = sum('gross'); const total = gross * netPerGross(mp.meta, c.d1) * mp.meta.days;
+  return !(want && want[key] > 0 && total > 0 && Math.abs(gross - want[key]) <= want[key] * 0.01 && Math.abs(sum('total') - total) <= total * 0.01);
 }
 
 /**
