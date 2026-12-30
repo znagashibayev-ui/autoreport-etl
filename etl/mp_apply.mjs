@@ -51,9 +51,13 @@ export async function api(token, ss, path, body) {
   return out;
 }
 
-async function sheetIdOf(token, ss, title) {
-  const res = await fetch(SHEETS_API + ss + '?fields=sheets.properties(sheetId,title)', { headers: { Authorization: 'Bearer ' + (await token()) } });
+export async function sheetIdOf(token, ss, title, wait = 30000) {
+  const get = async () => fetch(SHEETS_API + ss + '?fields=sheets.properties(sheetId,title)', { headers: { Authorization: 'Bearer ' + (await token()) } });
+  let res = await get();
+  if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, wait)); res = await get(); }
   const out = await res.json().catch(() => ({}));
+  // сбой Google — это не «листа нет»: показываем настоящую причину
+  if (!res.ok) throw new Error('Google Sheets: не прочитать список листов — ' + ((out.error && out.error.message) || 'HTTP ' + res.status));
   const s = (out.sheets || []).find((x) => x.properties.title === title);
   if (!s) throw new Error(`В таблице нет листа «${title}»`);
   return s.properties.sheetId;
